@@ -44,11 +44,15 @@ class InferencePool:
             return await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
         except TimeoutError:
             timed_out = True
-            future.add_done_callback(lambda _: loop.call_soon_threadsafe(self.semaphore.release))
+            future.add_done_callback(
+                lambda completed: self._release_after_completion(completed, loop)
+            )
             raise
         except asyncio.CancelledError:
             timed_out = True
-            future.add_done_callback(lambda _: loop.call_soon_threadsafe(self.semaphore.release))
+            future.add_done_callback(
+                lambda completed: self._release_after_completion(completed, loop)
+            )
             raise
         finally:
             if not timed_out:
@@ -56,6 +60,18 @@ class InferencePool:
 
     def close(self) -> None:
         self.executor.shutdown(wait=False, cancel_futures=True)
+
+    def _release_after_completion(
+        self, future: asyncio.Future[object], loop: asyncio.AbstractEventLoop
+    ) -> None:
+        try:
+            future.result()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            logger.exception("Timed-out PDF inference worker failed after response closed")
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(self.semaphore.release)
 
 
 @asynccontextmanager

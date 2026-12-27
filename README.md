@@ -19,13 +19,38 @@ download model weights. Set `PDF_PARSER_VLM_ENDPOINT` and
 `PDF_PARSER_VLM_API_KEY` to route the specialist tier to a compatible service;
 otherwise Docling uses the configured local model backend.
 
-`POST /api/v1/parse` accepts multipart form fields `file`, `output_format`
-(`json`, `docx`, `xlsx`, or `zip`), `routing_mode` (`seamless`, `tier1_only`,
-or `tier2_vlm_only`), `vlm_model` (`2b` or `500m`), and
-`include_page_furniture` (boolean). `GET /health` reports process liveness.
+## Invoke the API
+
+Start the server, then send the PDF as the multipart field named `file`. This
+example saves the JSON response (including `pages`, `sections`, and page-level
+`audit` telemetry) to `parsed.json` and prints the HTTP status:
+
+```sh
+curl -sS -X POST http://127.0.0.1:8000/api/v1/parse \
+  -F 'file=@./sample.pdf;type=application/pdf' \
+  -F 'output_format=json' \
+  -F 'routing_mode=seamless' \
+  -F 'vlm_model=2b' \
+  -F 'include_page_furniture=false' \
+  -o parsed.json \
+  -w 'HTTP %{http_code}\n'
+```
+
+For a ZIP containing all exports, change `output_format` to `zip` and save to
+`parsed.zip`. To download a Word or Excel file, use `docx` or `xlsx` and save
+with the matching extension. Set `include_page_furniture=true` to include
+running headers/footers in those exports. `routing_mode` can be `seamless`
+(default, with selective VLM recovery), `tier1_only`, or `tier2_vlm_only`;
+`vlm_model` accepts `2b` or `500m`.
+
+Check liveness with `curl -i http://127.0.0.1:8000/health`. On validation
+errors the endpoint returns JSON such as
+`{"detail":{"code":"INVALID_PDF_MAGIC","message":"..."}}`. Oversized uploads
+and page-limit violations return 413; malformed, encrypted, portfolio, and
+embedded-file PDFs return actionable 422 errors.
+
 Upload size, page count, inference concurrency, and timeouts are configurable
-with the `PDF_PARSER_` environment prefix. Invalid, encrypted, and portfolio
-PDFs, along with PDFs containing embedded files, return structured 4xx errors.
+with the `PDF_PARSER_` environment prefix.
 
 For a container image, use `docker build -t pdf-parser .`. Set
 `--build-arg WARM_DOCLING_MODELS=1` to initialize both converters at build time;
